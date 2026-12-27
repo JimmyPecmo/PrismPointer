@@ -7,7 +7,7 @@ Give your Mac pointer a moving gradient. Trace the outline of the arrow, hand or
 ## Install
 
 1. Open **Releases** on this repository and select the latest release.
-2. Under **Assets**, download the PrismPointer app ZIP for your Mac. Choose `arm64` for Apple silicon or `x86_64` for Intel. You can check your chip in **Apple menu → About This Mac**. GitHub’s automatic source archives do not contain the app.
+2. Under **Assets**, download the PrismPointer app ZIP.
 3. Unzip the download, drag **PrismPointer.app** to **Applications**, then open it. If you’re updating, quit the previous copy first.
 4. Click the rainbow arrow in the menu bar. The switch turns the effect on or off. Enable **Launch at login** if you want it to start with your Mac.
 
