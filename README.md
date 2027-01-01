@@ -1,5 +1,7 @@
 # PrismPointer
 
+[![Listed on OpenMacApps](https://openmacapps.com/badge-large.svg)](https://openmacapps.com/apps/prismpointer/)
+
 Give your Mac pointer a moving gradient. Trace the outline of the arrow, hand or text cursor, or fill the whole shape with color. PrismPointer lives in the menu bar and leaves clicks to macOS.
 
 **macOS 14 Sonoma or later** · **Apple silicon (M-series)** · **Five editable presets** · **CC0-1.0**
