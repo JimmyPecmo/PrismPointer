@@ -96,9 +96,9 @@ struct Target: View {
 
 @MainActor final class Options: ObservableObject {
     @Published var mode = MaterialTest.optical
-    @Published var blur = 0.5
-    @Published var inner = -30.0
-    @Published var outer = 8.0
+    @Published var blur = 0.0
+    @Published var inner = -12.0
+    @Published var outer = 3.0
     @Published var thickness = 10.0
     @Published var flatten = true
     @Published var tuned = true
@@ -114,7 +114,10 @@ struct Target: View {
             "inputRefractionOpacity": 1,
             "inputShadowOpacity": NSNumber(value: shadow)
         ]
-        if flatten { for i in 0..<5 { v["inputBlurOpacity\(i)"] = 0 } }
+        if flatten {
+            v["inputBleedOpacity"] = 0
+            v["inputBleedBlurRadius"] = 0
+            for i in 0..<5 { v["inputBlurOpacity\(i)"] = 0 } }
         return v
     }
     @Published var round = true
@@ -124,7 +127,7 @@ struct Target: View {
     @Published var systemSize = true
     @Published var height = 68.0
     @Published var enabled = true
-    @Published var offset = false
+    @Published var offset = true
 }
 
 @MainActor struct Controls: View {
@@ -166,7 +169,7 @@ struct Target: View {
                     Toggle("Edge light", isOn: $settings.glints)
                     Button("Zero bend") { settings.inner = 0; settings.outer = 0 }
                     Button("Reset") {
-                        settings.inner = -30; settings.outer = 8; settings.blur = 0.5
+                        settings.inner = -12; settings.outer = 3; settings.blur = 0
                         settings.thickness = 10; settings.flatten = true; settings.tuned = true
                         settings.shadow = 0.15; settings.glints = false
                     }
@@ -199,8 +202,7 @@ struct Target: View {
     private var lens: NSPanel!
     private var timer: Timer?
     private var last: Appearance?
-    private var probeTime = 0.0
-    private var previousInputs = [String:NSNumber]()
+
     private var nextCheck = 0.0
     private let sampler = PointerSampler()
     private let cover = CursorCover()
@@ -231,7 +233,7 @@ struct Target: View {
         appItem.submenu = menu
         NSApp.mainMenu = bar
         controls = NSWindow(contentViewController: NSHostingController(rootView: Controls(settings: settings)))
-        controls.title = "PrismPointer • Glass Lab 3"
+        controls.title = "PrismPointer • Glass Lab 3.1"
         controls.styleMask = [.titled, .closable, .miniaturizable]
         controls.isReleasedWhenClosed = false
         controls.center()
@@ -322,7 +324,6 @@ struct Target: View {
                 swift.sizingOptions = []
                 host = swift
             }
-            probeTime = 0
             host.frame = CGRect(origin: .zero, size: frame.size)
             host.autoresizingMask = [.width, .height]
             lens.contentView = host
@@ -332,9 +333,7 @@ struct Target: View {
         if !lens.isVisible { lens.orderFrontRegardless() }
         if settings.mode == .optical, let view = lens.contentView {
             let inputs = settings.inputs
-            if now >= probeTime || previousInputs != inputs {
-                previousInputs = inputs
-                probeTime = now + 0.4
+            do {
                 let status = settings.tuned ? PPAdjust(view, inputs) : "Stock material"
                 if settings.diagnostic != status { settings.diagnostic = status }
             }
