@@ -158,8 +158,8 @@ struct Target: View {
 @MainActor final class Options: ObservableObject {
     @Published var mode = MaterialTest.optical
     @Published var blur = 0.0
-    @Published var inner = 12.0
-    @Published var outer = 3.0
+    @Published var inner = -6.0
+    @Published var outer = 0.0
     @Published var reach = 100.0
     @Published var dome = true
     @Published var flatten = true
@@ -202,6 +202,15 @@ struct Target: View {
     @Published var nativeScale = false
     @Published var grid = false
     @Published var legacy = false
+    var oldGridBend: Bool { inner == 12 && outer == 3 && !legacy && dome && reach == 100 }
+    func compareGridBend() {
+        let previous = oldGridBend
+        legacy = false
+        dome = true
+        reach = 100
+        inner = previous ? -6 : 12
+        outer = previous ? 0 : 3
+    }
     @Published var fixedPanel = true
     @Published var sweep = false
     @Published var solid = false
@@ -275,7 +284,7 @@ struct Target: View {
                     Button("Flip inner") { settings.inner = -settings.inner }.keyboardShortcut("b")
                     Button("Zero bend") { settings.inner = 0; settings.outer = 0 }
                     Button("Reset") {
-                        settings.inner = 12; settings.outer = 3; settings.blur = 0
+                        settings.inner = -6; settings.outer = 0; settings.blur = 0
                         settings.legacy = false; settings.reach = 100; settings.dome = true; settings.flatten = true; settings.tuned = true
                         settings.shadow = 0.15; settings.glints = true
                     }
@@ -296,6 +305,9 @@ struct Target: View {
                 }
                 Toggle("Offset from pointer", isOn: $settings.offset)
                 Spacer()
+                if settings.mode == .optical {
+                    Button("Compare bend") { settings.compareGridBend() }.keyboardShortcut("k")
+                }
                 Button("Quit") { NSApp.terminate(nil) }.keyboardShortcut("q")
             }
         }.padding(22).frame(width: 710)
@@ -316,8 +328,7 @@ struct Target: View {
                 .contentShape(Rectangle())
                 .onTapGesture { settings.grid = false }
                 .overlay(alignment: .top) {
-                    Text(settings.legacy ? "3.7 bend   •   ⌘D to compare   •   Click to exit" :
-                                           "Soft bend   •   ⌘D to compare   •   Click to exit")
+                    Text("Inner \(settings.inner, specifier: "%.1f")   Outer \(settings.outer, specifier: "%.1f")   •   ⌘K compare   •   Click to exit")
                         .foregroundStyle(.black).padding(8).allowsHitTesting(false)
                 }
             }
@@ -370,7 +381,7 @@ final class LensPanel: NSPanel {
         appItem.submenu = menu
         NSApp.mainMenu = bar
         controls = NSWindow(contentViewController: NSHostingController(rootView: Controls(settings: settings)))
-        controls.title = "PrismPointer • Glass Lab 3.8"
+        controls.title = "PrismPointer • Glass Lab 3.9"
         controls.styleMask = [.titled, .closable, .miniaturizable]
         controls.isReleasedWhenClosed = false
         controls.center()
