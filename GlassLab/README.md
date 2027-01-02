@@ -31,3 +31,13 @@ Move slowly so a stripe crosses halfway between the center and rim. Compare the 
 ### 3.3 • Direction and light
 
 With Glass Lab active, hold the mouse still over the checkerboard and press Command-B to reverse Inner between +12 and −12. Outer stays fixed. Look for wider squares near the center. Command-L toggles simulated reflections that move with pointer position on the display. The lighting uses no screen pixels. Uncheck Circle to compare the arrow, which still uses a separate SwiftUI rendering path.
+
+### 3.6 • Checking for stale corners
+
+Fixed panel keeps one transparent, click-through window on the active display and moves the small lens inside it. It invalidates the previous and current lens areas. This can cost more graphics memory than the smaller moving panel. Command-P switches between them and rebuilds the lens, so compare repeated movement after switching.
+
+1. Quit regular PrismPointer for the first run. With Glass Lab active, leave Offset on and press Command-S. A cyan stripe crosses the target every four seconds. Hold the lens still. Look for a corner that retains an earlier color after the stripe passes.
+2. Move quickly back and forth across the target and stop. Repeat in both panel modes. If the artifact appears, try Command-S before switching panels to see if a moving background clears it.
+3. Repeat with Circle off. If the effect only occurs with regular PrismPointer running, note that too. Solid gives a neutral gray background for judging the softer highlight.
+
+No screenshot is required. These are visual tests of the compositor. Filter readback alone cannot confirm that the output updated.

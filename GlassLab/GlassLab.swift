@@ -81,12 +81,20 @@ struct Lens: View {
         let box = round ? bounds : bounds.insetBy(dx: 6, dy: 6)
         let path = round ? CGPath(ellipseIn: box, transform: nil) : DropArrow().path(in: box).cgPath
         let space = CGColorSpaceCreateDeviceRGB()
-        func shine(_ x: CGFloat, _ y: CGFloat, _ radius: CGFloat, _ alpha: CGFloat) {
+        func shine(_ x: CGFloat, _ y: CGFloat, _ radius: CGFloat, _ alpha: CGFloat,
+                   tangent: CGFloat = 0, aspect: CGFloat = 1) {
             let colors = [CGColor(red: 1, green: 0.99, blue: 0.97, alpha: alpha),
+                          CGColor(red: 0.98, green: 0.99, blue: 1, alpha: alpha * 0.60),
+                          CGColor(red: 0.9, green: 0.95, blue: 1, alpha: alpha * 0.13),
                           CGColor(red: 0.8, green: 0.93, blue: 1, alpha: 0)]
             guard let g = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: nil) else { return }
             let point = CGPoint(x: box.minX+x*box.width, y: box.minY+y*box.height)
-            c.drawRadialGradient(g, startCenter: point, startRadius: 0, endCenter: point,
+            c.saveGState()
+            defer { c.restoreGState() }
+            c.translateBy(x: point.x, y: point.y)
+            c.rotate(by: tangent)
+            c.scaleBy(x: 1, y: aspect)
+            c.drawRadialGradient(g, startCenter: .zero, startRadius: 0, endCenter: .zero,
                                  endRadius: radius*box.width, options: [])
         }
         let angle: CGFloat = -2.15 + light.x * 0.95 + light.y * 0.42
@@ -95,12 +103,13 @@ struct Lens: View {
         c.saveGState()
         c.addPath(path)
         c.clip()
-        shine(x,y,0.28,0.44)
+        let tangent: CGFloat = round ? angle + .pi / 2 : -0.78 + 0.24 * light.x
+        shine(x,y,0.40,0.28,tangent: tangent,aspect: 0.47)
         c.addPath(path)
         c.setLineWidth(max(2,box.width*0.075))
         c.replacePathWithStrokedPath()
         c.clip()
-        shine(x,y,0.24,0.98)
+        shine(x,y,0.34,0.68,tangent: tangent,aspect: 0.36)
         if round {
             shine(1-x,1-y,0.38,0.75)
         } else {
@@ -113,10 +122,14 @@ struct Lens: View {
 
 struct Target: View {
     let checker: Bool
+    let solid: Bool
+    let phase: CGFloat?
     var body: some View {
         Canvas { context, size in
             let bounds = CGRect(origin: .zero, size: size)
-            if checker {
+            if solid {
+                context.fill(Path(bounds), with: .color(Color(white: 0.42)))
+            } else if checker {
                 context.fill(Path(bounds), with: .color(.white))
                 for row in 0...Int(size.height / 24) {
                     for col in 0...Int(size.width / 24) where (row + col).isMultiple(of: 2) {
@@ -131,6 +144,12 @@ struct Target: View {
                 for i in stride(from: 12, to: Int(size.height), by: 18) {
                     context.fill(Path(CGRect(x: 0, y: i, width: Int(size.width), height: 2)), with: .color(.white))
                 }
+            }
+            if let phase = phase {
+                // A fresh stripe should cross every portion of a stationary lens.
+                let x = phase * (size.width + 48) - 48
+                context.fill(Path(CGRect(x: x, y: 0, width: 48, height: size.height)), with: .color(.cyan))
+                context.fill(Path(CGRect(x: x + 22, y: 0, width: 4, height: size.height)), with: .color(.black))
             }
         }.clipShape(RoundedRectangle(cornerRadius: 12))
     }
@@ -170,6 +189,9 @@ struct Target: View {
     @Published var tint = false
     @Published var glints = true
     @Published var checker = false
+    @Published var fixedPanel = true
+    @Published var sweep = false
+    @Published var solid = false
     @Published var systemSize = true
     @Published var height = 68.0
     @Published var enabled = true
@@ -194,13 +216,30 @@ struct Target: View {
             }
             Text(settings.mode == .crystal ? "Crystal previews clarity and highlights only. It does not bend the background." : "Compare straight lines inside and outside the shape. Try Finder too.")
                 .foregroundStyle(.secondary)
-            Target(checker: settings.checker).frame(height: 230)
+            Group {
+                if settings.sweep {
+                    TimelineView(.animation(minimumInterval: 1.0/30)) { tick in
+                        let seconds = tick.date.timeIntervalSinceReferenceDate
+                        Target(checker: settings.checker, solid: settings.solid,
+                               phase: CGFloat(seconds.truncatingRemainder(dividingBy: 4) / 4))
+                    }
+                } else {
+                    Target(checker: settings.checker, solid: settings.solid, phase: nil)
+                }
+            }.frame(height: 200)
+            HStack {
+                Toggle("Fixed panel", isOn: $settings.fixedPanel).keyboardShortcut("p")
+                Toggle("Sweep", isOn: $settings.sweep).keyboardShortcut("s")
+                Toggle("Solid", isOn: $settings.solid)
+                Spacer()
+                Text("⌘P panel   ⌘S sweep").font(.caption).foregroundStyle(.secondary)
+            }
             HStack {
                 Picker("Material", selection: $settings.mode) {
                     ForEach(MaterialTest.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden()
                 Toggle("Circle", isOn: $settings.round)
-                Toggle("Checkerboard", isOn: $settings.checker)
+                Toggle("Checkerboard", isOn: $settings.checker).disabled(settings.solid)
             }
             HStack {
                 Toggle("System size", isOn: $settings.systemSize)
@@ -243,6 +282,12 @@ struct Target: View {
     }
 }
 
+final class LensPanel: NSPanel {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+}
+
 @main @MainActor final class GlassLab: NSObject, NSApplicationDelegate {
     private let settings = Options()
     private var controls: NSWindow!
@@ -261,7 +306,7 @@ struct Target: View {
     struct Appearance: Equatable {
         let mode: MaterialTest
         let tuned, flatten: Bool
-        let round, tint, glints: Bool
+        let round, tint, glints, fixed: Bool
         let height: CGFloat
     }
 
@@ -282,7 +327,7 @@ struct Target: View {
         appItem.submenu = menu
         NSApp.mainMenu = bar
         controls = NSWindow(contentViewController: NSHostingController(rootView: Controls(settings: settings)))
-        controls.title = "PrismPointer • Glass Lab 3.5"
+        controls.title = "PrismPointer • Glass Lab 3.6"
         controls.styleMask = [.titled, .closable, .miniaturizable]
         controls.isReleasedWhenClosed = false
         controls.center()
@@ -292,7 +337,7 @@ struct Target: View {
         NSApp.activate(ignoringOtherApps: true)
 
         // The chart is in a different window. No target image is passed to Lens.
-        lens = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+        lens = LensPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                        backing: .buffered, defer: false)
         lens.isOpaque = false
         lens.backgroundColor = .clear
@@ -343,7 +388,7 @@ struct Target: View {
         let h = settings.systemSize ? systemHeight : CGFloat(settings.height)
         let w = settings.round ? h : h * 100 / 124
         let appearance = Appearance(mode: settings.mode, tuned: settings.tuned, flatten: settings.flatten, round: settings.round, tint: settings.tint,
-                                    glints: settings.glints, height: h)
+                                    glints: settings.glints, fixed: settings.fixedPanel, height: h)
         // Point on the first cubic at t = 0.35. Keep its location fixed as size changes.
         var x = mouse.x - w * (settings.round ? 0.5 : 3.8455 / 100)
         var top = mouse.y + h * (settings.round ? 0.5 : 3.821875 / 124)
@@ -358,7 +403,11 @@ struct Target: View {
         // a new sampling region even when only the pointer position changes.
         let margin = max(80, ceil(h * 0.65))
         let region = frame.insetBy(dx: -margin, dy: -margin)
-        if last != appearance || !lens.frame.contains(region) {
+        if settings.fixedPanel, let screen = display {
+            // Keep a stable coordinate system across the display. The root is
+            // transparent and click-through. Only the small lens has material.
+            if lens.frame != screen.frame { lens.setFrame(screen.frame, display: false) }
+        } else if last != appearance || !lens.frame.contains(region) {
             lens.setFrame(region.insetBy(dx: -140, dy: -140), display: false)
         }
         let local = lens.convertFromScreen(frame)
@@ -400,7 +449,12 @@ struct Target: View {
         if let host = carrier, host.frame != local {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
+            let previous = host.frame
             host.frame = local
+            if settings.fixedPanel {
+                host.superview?.setNeedsDisplay(previous)
+                host.superview?.setNeedsDisplay(local)
+            }
             host.needsDisplay = true
             CATransaction.commit()
         }
