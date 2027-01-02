@@ -281,7 +281,7 @@ struct Target: View {
         appItem.submenu = menu
         NSApp.mainMenu = bar
         controls = NSWindow(contentViewController: NSHostingController(rootView: Controls(settings: settings)))
-        controls.title = "PrismPointer • Glass Lab 3.3"
+        controls.title = "PrismPointer • Glass Lab 3.4"
         controls.styleMask = [.titled, .closable, .miniaturizable]
         controls.isReleasedWhenClosed = false
         controls.center()
@@ -351,16 +351,20 @@ struct Target: View {
             x = mouse.x + w + 30 > screen.maxX ? mouse.x - w - 24 : mouse.x + 24
             top = min(screen.maxY - 6, max(screen.minY + h + 6, mouse.y + h * 0.5))
         }
-        let pad: CGFloat = settings.mode == .optical && settings.round ? 0 : 6
+        let pad: CGFloat = settings.mode == .optical && settings.round ? ceil(h * 0.6) : 6
         let frame = CGRect(x: x - pad, y: top - h - pad, width: w + 2*pad, height: h + 2*pad)
         if last != appearance {
+            lens.setFrame(frame, display: false)
             let host: NSView
             if settings.mode == .optical && settings.round {
-                let glass = NSGlassEffectView(frame: CGRect(origin: .zero, size: frame.size))
+                let container = NSView(frame: CGRect(origin: .zero, size: frame.size))
+                container.wantsLayer = true
+                let glass = NSGlassEffectView(frame: CGRect(x: pad, y: pad, width: w, height: h))
                 glass.style = .clear
                 glass.cornerRadius = h / 2
                 glass.wantsLayer = true
-                host = glass
+                container.addSubview(glass)
+                host = container
             } else {
                 let swift = NSHostingView(rootView: Lens(mode: settings.mode, round: settings.round,
                     tint: settings.mode != .optical && settings.tint, glints: settings.mode != .optical && settings.glints))
@@ -372,9 +376,9 @@ struct Target: View {
             lens.contentView = host
             highlights = nil
             if settings.mode == .optical && settings.glints {
-                let shine = Highlights(frame: host.bounds)
+                let shine = Highlights(frame: settings.round ? host.bounds.insetBy(dx: pad, dy: pad) : host.bounds)
                 shine.round = settings.round
-                shine.autoresizingMask = [.width, .height]
+                shine.autoresizingMask = settings.round ? [] : [.width, .height]
                 host.addSubview(shine)
                 highlights = shine
             }
