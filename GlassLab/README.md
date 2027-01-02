@@ -41,3 +41,7 @@ Fixed panel keeps one transparent, click-through window on the active display an
 3. Repeat with Circle off. If the effect only occurs with regular PrismPointer running, note that too. Solid gives a neutral gray background for judging the softer highlight.
 
 No screenshot is required. These are visual tests of the compositor. Filter readback alone cannot confirm that the output updated.
+
+### 3.7 • Edge sampling
+
+Extra margin (Shift-Command-M) requests a larger sampling area on the backdrop layer inside the lens. Margin shows the last observed value before writing, or a dash if unavailable. Native scale (Command-N) leaves the system sampling resolution alone. Both switches rebuild the lens, so compare after moving for a while. A brief improvement directly after switching is inconclusive. If a corner sticks, note the shape, Scale and Margin and whether it clears when Sweep crosses the area.

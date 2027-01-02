@@ -3,10 +3,11 @@
 #import <QuartzCore/QuartzCore.h>
 
 // Work only on our own panel's existing material. Never request image data.
-NSString *PPAdjust(NSView *view, NSDictionary<NSString *, NSNumber *> *values) {
+NSString *PPAdjust(NSView *view, NSDictionary<NSString *, NSNumber *> *values, double margin, BOOL nativeScale) {
     if (!view.layer) return @"Waiting for layer";
     NSMutableArray *pending = [NSMutableArray arrayWithObject:view.layer];
     int matched = 0, supported = 0, layers = 0;
+    NSString *edge = @"–";
     NSString *scale = @"–";
     BOOL found = NO, rejected = NO;
     [CATransaction begin];
@@ -16,6 +17,21 @@ NSString *PPAdjust(NSView *view, NSDictionary<NSString *, NSNumber *> *values) {
             CALayer *layer = pending.lastObject;
             [pending removeLastObject];
             if (layer.sublayers) [pending addObjectsFromArray:layer.sublayers];
+            // Some OS versions put the material filter below the sampling layer.
+            // Only widen sampling on a backdrop that belongs to this lens.
+            if ([layer isKindOfClass:NSClassFromString(@"CABackdropLayer")]) {
+                @try {
+                    if ([layer respondsToSelector:NSSelectorFromString(@"bleedAmount")]) {
+                        double before = [[layer valueForKey:@"bleedAmount"] doubleValue];
+                        edge = [NSString stringWithFormat:@"%.0f", before];
+                        if (margin > before && margin > 0 &&
+                            [layer respondsToSelector:NSSelectorFromString(@"setBleedAmount:")]) {
+                            [layer setValue:@(margin) forKey:@"bleedAmount"];
+                            [layer setNeedsDisplay];
+                        }
+                    }
+                } @catch (NSException *exception) { rejected = YES; }
+            }
             NSArray *filters = layer.filters;
             BOOL changed = NO;
             for (NSObject *filter in filters) {
@@ -31,7 +47,7 @@ NSString *PPAdjust(NSView *view, NSDictionary<NSString *, NSNumber *> *values) {
                     @try {
                         NSNumber *v = [layer valueForKey:@"scale"];
                         scale = [NSString stringWithFormat:@"%.2f", v.doubleValue];
-                        if (v.doubleValue > 0 && v.doubleValue < 1)
+                        if (!nativeScale && v.doubleValue > 0 && v.doubleValue < 1)
                             [layer setValue:@1.0 forKey:@"scale"];
                     } @catch (NSException *exception) { rejected = YES; }
                 }
@@ -62,6 +78,6 @@ NSString *PPAdjust(NSView *view, NSDictionary<NSString *, NSNumber *> *values) {
     } @catch (NSException *exception) { return @"Material unavailable on this OS"; }
     @finally { [CATransaction commit]; }
     if (!found) return @"No adjustable glass filter found";
-    return [NSString stringWithFormat:@"Before write  %d/%d  •  Filters %d  •  Scale %@%@",
-        matched, supported, layers, scale, rejected ? @"  •  Rejected" : @""];
+    return [NSString stringWithFormat:@"Held %d/%d  •  Filters %d  •  Scale %@  •  Margin %@%@",
+        matched, supported, layers, scale, edge, rejected ? @"  •  Rejected" : @""];
 }

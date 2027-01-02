@@ -189,6 +189,8 @@ struct Target: View {
     @Published var tint = false
     @Published var glints = true
     @Published var checker = false
+    @Published var extraMargin = true
+    @Published var nativeScale = false
     @Published var fixedPanel = true
     @Published var sweep = false
     @Published var solid = false
@@ -232,7 +234,10 @@ struct Target: View {
                 Toggle("Sweep", isOn: $settings.sweep).keyboardShortcut("s")
                 Toggle("Solid", isOn: $settings.solid)
                 Spacer()
-                Text("⌘P panel   ⌘S sweep").font(.caption).foregroundStyle(.secondary)
+                if settings.mode == .optical {
+                    Toggle("Extra margin", isOn: $settings.extraMargin).keyboardShortcut("m", modifiers: [.command, .shift])
+                    Toggle("Native scale", isOn: $settings.nativeScale).keyboardShortcut("n")
+                }
             }
             HStack {
                 Picker("Material", selection: $settings.mode) {
@@ -305,7 +310,7 @@ final class LensPanel: NSPanel {
 
     struct Appearance: Equatable {
         let mode: MaterialTest
-        let tuned, flatten: Bool
+        let tuned, flatten, extraMargin, nativeScale: Bool
         let round, tint, glints, fixed: Bool
         let height: CGFloat
     }
@@ -327,7 +332,7 @@ final class LensPanel: NSPanel {
         appItem.submenu = menu
         NSApp.mainMenu = bar
         controls = NSWindow(contentViewController: NSHostingController(rootView: Controls(settings: settings)))
-        controls.title = "PrismPointer • Glass Lab 3.6"
+        controls.title = "PrismPointer • Glass Lab 3.7"
         controls.styleMask = [.titled, .closable, .miniaturizable]
         controls.isReleasedWhenClosed = false
         controls.center()
@@ -387,7 +392,8 @@ final class LensPanel: NSPanel {
         }
         let h = settings.systemSize ? systemHeight : CGFloat(settings.height)
         let w = settings.round ? h : h * 100 / 124
-        let appearance = Appearance(mode: settings.mode, tuned: settings.tuned, flatten: settings.flatten, round: settings.round, tint: settings.tint,
+        let appearance = Appearance(mode: settings.mode, tuned: settings.tuned, flatten: settings.flatten,
+                                    extraMargin: settings.extraMargin, nativeScale: settings.nativeScale, round: settings.round, tint: settings.tint,
                                     glints: settings.glints, fixed: settings.fixedPanel, height: h)
         // Point on the first cubic at t = 0.35. Keep its location fixed as size changes.
         var x = mouse.x - w * (settings.round ? 0.5 : 3.8455 / 100)
@@ -468,9 +474,12 @@ final class LensPanel: NSPanel {
         }
         if !lens.isVisible { lens.orderFrontRegardless() }
         if settings.mode == .optical, let view = lens.contentView {
-            let inputs = settings.inputs(radius: Double(min(w,h)) / 2)
+            let radius = Double(min(w,h)) / 2
+            let inputs = settings.inputs(radius: radius)
+            // Keep padding stable as strength changes. Bound temporary surface size.
+            let overscan = settings.extraMargin ? min(128.0, ceil(radius) + 8.0) : 0.0
             do {
-                let status = settings.tuned ? PPAdjust(view, inputs) : "Stock material"
+                let status = settings.tuned ? PPAdjust(view, inputs, overscan, settings.nativeScale) : "Stock material"
                 if settings.diagnostic != status { settings.diagnostic = status }
             }
         }
