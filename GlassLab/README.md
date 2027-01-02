@@ -28,7 +28,7 @@ Dome starts on. Reach is a percentage of half the shorter lens dimension. At 100
 
 Move slowly so a stripe crosses halfway between the center and rim. Compare the curvature there with Dome off and on. The center itself can stay stationary by symmetry. Try 125% if the middle still looks flat, or lower Reach if a seam appears. These controls test the native falloff and do not guarantee spherical optics.
 
-### 3.3 • Direction and light
+### 3.3 • Direction and light (historical)
 
 With Glass Lab active, hold the mouse still over the checkerboard and press Command-B to reverse Inner between +12 and −12. Outer stays fixed. Look for wider squares near the center. Command-L toggles simulated reflections that move with pointer position on the display. The lighting uses no screen pixels. Uncheck Circle to compare the arrow, which still uses a separate SwiftUI rendering path.
 
@@ -45,3 +45,7 @@ No screenshot is required. These are visual tests of the compositor. Filter read
 ### 3.7 • Edge sampling
 
 Extra margin (Shift-Command-M) requests a larger sampling area on the backdrop layer inside the lens. Margin shows the last observed value before writing, or a dash if unavailable. Native scale (Command-N) leaves the system sampling resolution alone. Both switches rebuild the lens, so compare after moving for a while. A brief improvement directly after switching is inconclusive. If a corner sticks, note the shape, Scale and Margin and whether it clears when Sweep crosses the area.
+
+### 4.0 • Oversized glass
+
+Positive Inner and Outer are restored. Command-G opens the grid. Command-K toggles between a lens drawn at 142% and cropped to its original silhouette, and the original 3.8 geometry. Both use the same positive controls. The arrow expands around an interior point to accommodate its concave edge. The optical center and rim highlights may change. The old direction shortcut is retired.

@@ -158,8 +158,8 @@ struct Target: View {
 @MainActor final class Options: ObservableObject {
     @Published var mode = MaterialTest.optical
     @Published var blur = 0.0
-    @Published var inner = -6.0
-    @Published var outer = 0.0
+    @Published var inner = 12.0
+    @Published var outer = 3.0
     @Published var reach = 100.0
     @Published var dome = true
     @Published var flatten = true
@@ -202,15 +202,8 @@ struct Target: View {
     @Published var nativeScale = false
     @Published var grid = false
     @Published var legacy = false
-    var oldGridBend: Bool { inner == 12 && outer == 3 && !legacy && dome && reach == 100 }
-    func compareGridBend() {
-        let previous = oldGridBend
-        legacy = false
-        dome = true
-        reach = 100
-        inner = previous ? -6 : 12
-        outer = previous ? 0 : 3
-    }
+    @Published var oversize = true
+    var magnification: CGFloat { mode == .optical && oversize ? 1.42 : 1 }
     @Published var fixedPanel = true
     @Published var sweep = false
     @Published var solid = false
@@ -281,15 +274,14 @@ struct Target: View {
                     Toggle("Tune material", isOn: $settings.tuned)
                     Toggle("Remove progressive blur", isOn: $settings.flatten)
                     Toggle("Light", isOn: $settings.glints).keyboardShortcut("l")
-                    Button("Flip inner") { settings.inner = -settings.inner }.keyboardShortcut("b")
                     Button("Zero bend") { settings.inner = 0; settings.outer = 0 }
                     Button("Reset") {
-                        settings.inner = -6; settings.outer = 0; settings.blur = 0
+                        settings.inner = 12; settings.outer = 3; settings.oversize = true; settings.blur = 0
                         settings.legacy = false; settings.reach = 100; settings.dome = true; settings.flatten = true; settings.tuned = true
                         settings.shadow = 0.15; settings.glints = true
                     }
                 }
-                HStack { knob("Inner", $settings.inner, -60...60); knob("Outer", $settings.outer, -30...30) }
+                HStack { knob("Inner", $settings.inner, 0...60); knob("Outer", $settings.outer, 0...30) }
                 HStack { Toggle("Dome", isOn: $settings.dome); knob("Reach %", $settings.reach, 10...150).disabled(!settings.dome); knob("Blur", $settings.blur, 0...12) }
                 HStack {
                     Text("Shadow")
@@ -306,7 +298,7 @@ struct Target: View {
                 Toggle("Offset from pointer", isOn: $settings.offset)
                 Spacer()
                 if settings.mode == .optical {
-                    Button("Compare bend") { settings.compareGridBend() }.keyboardShortcut("k")
+                    Toggle("Oversize glass", isOn: $settings.oversize).keyboardShortcut("k")
                 }
                 Button("Quit") { NSApp.terminate(nil) }.keyboardShortcut("q")
             }
@@ -328,12 +320,16 @@ struct Target: View {
                 .contentShape(Rectangle())
                 .onTapGesture { settings.grid = false }
                 .overlay(alignment: .top) {
-                    Text("Inner \(settings.inner, specifier: "%.1f")   Outer \(settings.outer, specifier: "%.1f")   •   ⌘K compare   •   Click to exit")
+                    Text(settings.oversize ? "Oversized glass   •   ⌘K compare   •   Click to exit" : "Original glass   •   ⌘K compare   •   Click to exit")
                         .foregroundStyle(.black).padding(8).allowsHitTesting(false)
                 }
             }
         }
     }
+}
+
+final class LensCrop: NSView {
+    override var isFlipped: Bool { true }
 }
 
 final class LensPanel: NSPanel {
@@ -360,7 +356,7 @@ final class LensPanel: NSPanel {
     struct Appearance: Equatable {
         let mode: MaterialTest
         let tuned, flatten, extraMargin, nativeScale: Bool
-        let round, tint, glints, fixed: Bool
+        let round, tint, glints, fixed, oversize: Bool
         let height: CGFloat
     }
 
@@ -381,7 +377,7 @@ final class LensPanel: NSPanel {
         appItem.submenu = menu
         NSApp.mainMenu = bar
         controls = NSWindow(contentViewController: NSHostingController(rootView: Controls(settings: settings)))
-        controls.title = "PrismPointer • Glass Lab 3.9"
+        controls.title = "PrismPointer • Glass Lab 4.0"
         controls.styleMask = [.titled, .closable, .miniaturizable]
         controls.isReleasedWhenClosed = false
         controls.center()
@@ -443,7 +439,7 @@ final class LensPanel: NSPanel {
         let w = settings.round ? h : h * 100 / 124
         let appearance = Appearance(mode: settings.mode, tuned: settings.tuned, flatten: settings.flatten,
                                     extraMargin: settings.extraMargin, nativeScale: settings.nativeScale, round: settings.round, tint: settings.tint,
-                                    glints: settings.glints, fixed: settings.fixedPanel, height: h)
+                                    glints: settings.glints, fixed: settings.fixedPanel, oversize: settings.oversize, height: h)
         // Point on the first cubic at t = 0.35. Keep its location fixed as size changes.
         var x = mouse.x - w * (settings.round ? 0.5 : 3.8455 / 100)
         var top = mouse.y + h * (settings.round ? 0.5 : 3.821875 / 124)
@@ -452,7 +448,7 @@ final class LensPanel: NSPanel {
             x = mouse.x + w + 30 > screen.maxX ? mouse.x - w - 24 : mouse.x + 24
             top = min(screen.maxY - 6, max(screen.minY + h + 6, mouse.y + h * 0.5))
         }
-        let pad: CGFloat = settings.mode == .optical && settings.round ? ceil(h * 0.6) : 6
+        let pad: CGFloat = settings.mode == .optical && settings.round ? ceil(h * 0.6) : (settings.magnification > 1 ? ceil(h * 0.3) + 6 : 6)
         let frame = CGRect(x: x - pad, y: top - h - pad, width: w + 2*pad, height: h + 2*pad)
         // Move the material inside a stationary panel so the compositor sees
         // a new sampling region even when only the pointer position changes.
@@ -468,7 +464,34 @@ final class LensPanel: NSPanel {
         let local = lens.convertFromScreen(frame)
         if last != appearance {
             let host: NSView
-            if settings.mode == .optical && settings.round {
+            if settings.magnification > 1 {
+                // Give the material its own larger boundary. A separate parent
+                // masks the output, leaving the on-screen tip and size unchanged.
+                let container = LensCrop(frame: CGRect(origin: .zero, size: frame.size))
+                container.wantsLayer = true
+                let box = container.bounds.insetBy(dx: pad, dy: pad)
+                let extra = settings.magnification - 1
+                let large = CGRect(x: box.minX - w * extra * (settings.round ? 0.5 : 0.32),
+                                   y: box.minY - h * extra * 0.5,
+                                   width: w * settings.magnification, height: h * settings.magnification)
+                if settings.round {
+                    let glass = NSGlassEffectView(frame: large)
+                    glass.style = .clear
+                    glass.cornerRadius = large.height / 2
+                    glass.wantsLayer = true
+                    container.addSubview(glass)
+                } else {
+                    let swift = NSHostingView(rootView: Lens(mode: .optical, round: false, tint: false, glints: false))
+                    swift.sizingOptions = []
+                    swift.frame = large.insetBy(dx: -6, dy: -6)
+                    container.addSubview(swift)
+                }
+                let mask = CAShapeLayer()
+                mask.frame = container.bounds
+                mask.path = settings.round ? CGPath(ellipseIn: box, transform: nil) : DropArrow().path(in: box).cgPath
+                container.layer?.mask = mask
+                host = container
+            } else if settings.mode == .optical && settings.round {
                 let container = NSView(frame: CGRect(origin: .zero, size: frame.size))
                 container.wantsLayer = true
                 let glass = NSGlassEffectView(frame: CGRect(x: pad, y: pad, width: w, height: h))
@@ -493,7 +516,7 @@ final class LensPanel: NSPanel {
             carrier = host
             highlights = nil
             if settings.mode == .optical && settings.glints {
-                let shine = Highlights(frame: settings.round ? host.bounds.insetBy(dx: pad, dy: pad) : host.bounds)
+                let shine = Highlights(frame: settings.round ? host.bounds.insetBy(dx: pad, dy: pad) : host.bounds.insetBy(dx: pad - 6, dy: pad - 6))
                 shine.round = settings.round
                 shine.autoresizingMask = settings.round ? [] : [.width, .height]
                 host.addSubview(shine)
@@ -524,7 +547,7 @@ final class LensPanel: NSPanel {
         if !lens.isVisible { lens.orderFrontRegardless() }
         if settings.mode == .optical, let view = lens.contentView {
             let radius = Double(min(w,h)) / 2
-            let inputs = settings.inputs(radius: radius)
+            let inputs = settings.inputs(radius: radius * Double(settings.magnification))
             // Keep padding stable as strength changes. Bound temporary surface size.
             let overscan = settings.extraMargin ? min(128.0, ceil(radius) + 8.0) : 0.0
             do {
