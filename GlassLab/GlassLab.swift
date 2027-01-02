@@ -169,14 +169,15 @@ struct Target: View {
     func inputs(radius: Double) -> [String:NSNumber] {
         // Scale the inner falloff independently of the narrow outer rim.
         let depth = dome ? radius * reach / 100 : 10
+        let spherical = round || magnification > 1
         let strength: Double
         if !dome {
             strength = inner
         } else if legacy {
-            strength = min(120, max(-120, inner * radius / (round ? 14 : 21)))
+            strength = min(120, max(-120, inner * radius / (spherical ? 14 : 21)))
         } else {
             // Keep the response monotone even at the largest lens size.
-            let limit = min(120.0, min(radius, depth) * (round ? 0.75 : 0.5))
+            let limit = min(120.0, min(radius, depth) * (spherical ? 0.75 : 0.5))
             strength = limit * inner / (12 + abs(inner))
         }
         var v: [String:NSNumber] = [
@@ -194,7 +195,7 @@ struct Target: View {
             for i in 0..<5 { v["inputBlurOpacity\(i)"] = 0 } }
         return v
     }
-    @Published var round = true
+    @Published var round = false
     @Published var tint = false
     @Published var glints = true
     @Published var checker = false
@@ -377,7 +378,7 @@ final class LensPanel: NSPanel {
         appItem.submenu = menu
         NSApp.mainMenu = bar
         controls = NSWindow(contentViewController: NSHostingController(rootView: Controls(settings: settings)))
-        controls.title = "PrismPointer • Glass Lab 4.1"
+        controls.title = "PrismPointer • Glass Lab 4.2"
         controls.styleMask = [.titled, .closable, .miniaturizable]
         controls.isReleasedWhenClosed = false
         controls.center()
@@ -437,6 +438,7 @@ final class LensPanel: NSPanel {
         }
         let h = settings.systemSize ? systemHeight : CGFloat(settings.height)
         let w = settings.round ? h : h * 100 / 124
+        let baseRadius = settings.round ? h / 2 : (settings.magnification > 1 ? h * 0.55 : w / 2)
         let appearance = Appearance(mode: settings.mode, tuned: settings.tuned, flatten: settings.flatten,
                                     extraMargin: settings.extraMargin, nativeScale: settings.nativeScale, round: settings.round, tint: settings.tint,
                                     glints: settings.glints, fixed: settings.fixedPanel, oversize: settings.oversize, height: h)
@@ -448,7 +450,7 @@ final class LensPanel: NSPanel {
             x = mouse.x + w + 30 > screen.maxX ? mouse.x - w - 24 : mouse.x + 24
             top = min(screen.maxY - 6, max(screen.minY + h + 6, mouse.y + h * 0.5))
         }
-        let pad: CGFloat = settings.mode == .optical && settings.round ? ceil(h * 0.6) : (settings.magnification > 1 ? ceil(h * 0.3) + 6 : 6)
+        let pad: CGFloat = settings.mode == .optical && settings.round ? ceil(h * 0.6) : (settings.magnification > 1 ? ceil(h * 0.55) + 6 : 6)
         let frame = CGRect(x: x - pad, y: top - h - pad, width: w + 2*pad, height: h + 2*pad)
         // Move the material inside a stationary panel so the compositor sees
         // a new sampling region even when only the pointer position changes.
@@ -470,22 +472,16 @@ final class LensPanel: NSPanel {
                 let container = LensCrop(frame: CGRect(origin: .zero, size: frame.size))
                 container.wantsLayer = true
                 let box = container.bounds.insetBy(dx: pad, dy: pad)
-                let extra = settings.magnification - 1
-                let large = CGRect(x: box.minX - w * extra * (settings.round ? 0.5 : 0.32),
-                                   y: box.minY - h * extra * 0.5,
-                                   width: w * settings.magnification, height: h * settings.magnification)
-                if settings.round {
-                    let glass = NSGlassEffectView(frame: large)
-                    glass.style = .clear
-                    glass.cornerRadius = large.height / 2
-                    glass.wantsLayer = true
-                    container.addSubview(glass)
-                } else {
-                    let swift = NSHostingView(rootView: Lens(mode: .optical, round: false, tint: false, glints: false))
-                    swift.sizingOptions = []
-                    swift.frame = large.insetBy(dx: -6, dy: -6)
-                    container.addSubview(swift)
-                }
+                // Enclose the stemless arrow in a sphere centered near its broad body.
+                // Both shapes now use the same AppKit surface and optical radius.
+                let r = baseRadius * settings.magnification
+                let cx = settings.round ? box.midX : box.minX + w * 0.38
+                let cy = settings.round ? box.midY : box.minY + h * (60.0 / 124.0)
+                let glass = NSGlassEffectView(frame: CGRect(x: cx-r, y: cy-r, width: 2*r, height: 2*r))
+                glass.style = .clear
+                glass.cornerRadius = r
+                glass.wantsLayer = true
+                container.addSubview(glass)
                 let mask = CAShapeLayer()
                 mask.frame = container.bounds
                 mask.path = settings.round ? CGPath(ellipseIn: box, transform: nil) : DropArrow().path(in: box).cgPath
@@ -546,7 +542,7 @@ final class LensPanel: NSPanel {
         }
         if !lens.isVisible { lens.orderFrontRegardless() }
         if settings.mode == .optical, let view = lens.contentView {
-            let radius = Double(min(w,h)) / 2
+            let radius = Double(baseRadius)
             let inputs = settings.inputs(radius: radius * Double(settings.magnification))
             // Keep padding stable as strength changes. Bound temporary surface size.
             let overscan = settings.extraMargin ? min(128.0, ceil(radius) + 8.0) : 0.0
