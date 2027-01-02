@@ -21,7 +21,7 @@ struct DropArrow: Shape {
 }
 
 enum MaterialTest: String, CaseIterable {
-    case clear = "Clear", regular = "Regular", plain = "No glass"
+    case crystal = "Crystal", clear = "Clear", regular = "Regular", plain = "No glass"
 }
 
 struct Lens: View {
@@ -33,6 +33,19 @@ struct Lens: View {
     @ViewBuilder func render<S: Shape>(_ shape: S) -> some View {
         ZStack {
             switch mode {
+            case .crystal:
+                // Transparent optical styling only. Do not blur the underlying window.
+                shape.fill(LinearGradient(stops: [
+                    .init(color: .white.opacity(0.24), location: 0),
+                    .init(color: .black.opacity(0.12), location: 0.22),
+                    .init(color: .clear, location: 0.56),
+                    .init(color: .white.opacity(0.19), location: 0.83),
+                    .init(color: .black.opacity(0.17), location: 1)
+                ], startPoint: .topLeading, endPoint: .bottomTrailing))
+                shape.stroke(AngularGradient(colors: [.black.opacity(0.5), .white, .white.opacity(0.18),
+                    .black.opacity(0.65), .white, .black.opacity(0.45), .white.opacity(0.75),
+                    .clear, .black.opacity(0.5)], center: .center), lineWidth: 1.6)
+                    .shadow(color: .black.opacity(0.55), radius: 1.5, y: 1)
             case .clear: Color.clear.glassEffect(.clear, in: shape)
             case .regular: Color.clear.glassEffect(.regular, in: shape)
             case .plain: shape.fill(Color.white.opacity(0.09))
@@ -82,15 +95,15 @@ struct Target: View {
 }
 
 @MainActor final class Options: ObservableObject {
-    @Published var mode = MaterialTest.clear
+    @Published var mode = MaterialTest.crystal
     @Published var round = false
     @Published var tint = false
-    @Published var glints = false
+    @Published var glints = true
     @Published var checker = false
-    @Published var systemSize = false
-    @Published var height = 152.0
+    @Published var systemSize = true
+    @Published var height = 68.0
     @Published var enabled = true
-    @Published var offset = true
+    @Published var offset = false
 }
 
 @MainActor struct Controls: View {
@@ -102,7 +115,7 @@ struct Target: View {
                 Spacer()
                 Toggle("Show lens", isOn: $settings.enabled).toggleStyle(.switch)
             }
-            Text("Move slowly across a line. Does it bend inside the arrow? Try Finder too.")
+            Text(settings.mode == .crystal ? "Crystal previews clarity and highlights only. It does not bend the background." : "Compare straight lines inside and outside the shape. Try Finder too.")
                 .foregroundStyle(.secondary)
             Target(checker: settings.checker).frame(height: 230)
             HStack {
@@ -125,7 +138,7 @@ struct Target: View {
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }.keyboardShortcut("q")
             }
-        }.padding(22).frame(width: 620)
+        }.padding(22).frame(width: 710)
     }
 }
 
@@ -136,7 +149,10 @@ struct Target: View {
     private var timer: Timer?
     private var last: Appearance?
     private var nextCheck = 0.0
-    private var systemHeight: CGFloat = 24
+    private let sampler = PointerSampler()
+    private let cover = CursorCover()
+    private var systemHeight: CGFloat = 17
+    private var lastBacking: CGFloat = 0
 
     struct Appearance: Equatable {
         let mode: MaterialTest
@@ -187,8 +203,13 @@ struct Target: View {
         RunLoop.main.add(t, forMode: .common)
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        timer?.invalidate()
+        cover.releaseCursor()
+    }
     @objc private func closeLab(_ note: Notification) {
         timer?.invalidate()
+        cover.releaseCursor()
         lens?.orderOut(nil)
         NSApp.terminate(nil)
     }
@@ -196,26 +217,33 @@ struct Target: View {
 
     private func tick() {
         guard settings.enabled else {
+            cover.releaseCursor()
             if lens.isVisible { lens.orderOut(nil) }
             return
         }
         let now = ProcessInfo.processInfo.systemUptime
-        if settings.systemSize && now >= nextCheck {
+        let mouse = NSEvent.mouseLocation
+        let display = NSScreen.screens.first { $0.frame.contains(mouse) }
+        let backing = display?.backingScaleFactor ?? 1
+        if settings.systemSize && (now >= nextCheck || lastBacking != backing) {
+            lastBacking = backing
             let pref = CFPreferencesCopyAppValue("mouseDriverCursorSize" as CFString,
                                                  "com.apple.universalaccess" as CFString) as? NSNumber
             let scale = min(8, max(1, pref?.doubleValue ?? 1))
-            systemHeight = NSCursor.arrow.image.size.height * CGFloat(scale)
+            // Measure arrow ink, not the transparent canvas and shadow.
+            let art = sampler.artwork(for: NSCursor.arrow, backing: backing, zoom: CGFloat(scale))
+            systemHeight = art?.actual?.ink.height ?? art?.emergency?.ink.height ?? (17 * CGFloat(scale))
             nextCheck = now + 0.5
         }
         let h = settings.systemSize ? systemHeight : CGFloat(settings.height)
         let w = settings.round ? h : h * 100 / 124
         let appearance = Appearance(mode: settings.mode, round: settings.round, tint: settings.tint,
                                     glints: settings.glints, height: h)
-        let mouse = NSEvent.mouseLocation
-        var x = mouse.x - w * 0.05
-        var top = mouse.y + h * 0.04
+        // Point on the first cubic at t = 0.35. Keep its location fixed as size changes.
+        var x = mouse.x - w * (settings.round ? 0.5 : 3.8455 / 100)
+        var top = mouse.y + h * (settings.round ? 0.5 : 3.821875 / 124)
         if settings.offset {
-            let screen = NSScreen.screens.first { $0.frame.contains(mouse) }?.frame ?? .zero
+            let screen = display?.frame ?? .zero
             x = mouse.x + w + 30 > screen.maxX ? mouse.x - w - 24 : mouse.x + 24
             top = min(screen.maxY - 6, max(screen.minY + h + 6, mouse.y + h * 0.5))
         }
@@ -231,5 +259,12 @@ struct Target: View {
         }
         if lens.frame != frame { lens.setFrame(frame, display: true) }
         if !lens.isVisible { lens.orderFrontRegardless() }
+        // Keep the real pointer for comparison modes without a reliable visible edge.
+        if !settings.offset && settings.mode == .crystal && display != nil &&
+            lens.occlusionState.contains(.visible) && lens.frame.contains(mouse) {
+            if !cover.acquire() { cover.releaseCursor() }
+        } else {
+            cover.releaseCursor()
+        }
     }
 }
