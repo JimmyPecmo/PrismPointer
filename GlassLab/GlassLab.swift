@@ -69,6 +69,48 @@ struct Lens: View {
     }
 }
 
+// Simulated light from above the display. No sampling of desktop colors.
+@MainActor final class Highlights: NSView {
+    var round = true
+    var light = CGPoint.zero
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let c = NSGraphicsContext.current?.cgContext else { return }
+        let box = round ? bounds : bounds.insetBy(dx: 6, dy: 6)
+        let path = round ? CGPath(ellipseIn: box, transform: nil) : DropArrow().path(in: box).cgPath
+        let space = CGColorSpaceCreateDeviceRGB()
+        func shine(_ x: CGFloat, _ y: CGFloat, _ radius: CGFloat, _ alpha: CGFloat) {
+            let colors = [CGColor(red: 1, green: 0.99, blue: 0.97, alpha: alpha),
+                          CGColor(red: 0.8, green: 0.93, blue: 1, alpha: 0)]
+            guard let g = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: nil) else { return }
+            let point = CGPoint(x: box.minX+x*box.width, y: box.minY+y*box.height)
+            c.drawRadialGradient(g, startCenter: point, startRadius: 0, endCenter: point,
+                                 endRadius: radius*box.width, options: [])
+        }
+        let angle: CGFloat = -2.15 + light.x * 0.95 + light.y * 0.42
+        let x = round ? 0.5+0.48*cos(angle) : 0.14+0.11*light.x
+        let y = round ? 0.5+0.48*sin(angle) : 0.10+0.06*light.y
+        c.saveGState()
+        c.addPath(path)
+        c.clip()
+        shine(x,y,0.28,0.44)
+        c.addPath(path)
+        c.setLineWidth(max(2,box.width*0.075))
+        c.replacePathWithStrokedPath()
+        c.clip()
+        shine(x,y,0.24,0.98)
+        if round {
+            shine(1-x,1-y,0.38,0.75)
+        } else {
+            shine(0.58-0.18*light.x,0.76+0.06*light.x,0.36,0.88)
+            shine(0.61+0.14*light.y,0.33+0.11*light.y,0.24,0.74)
+        }
+        c.restoreGState()
+    }
+}
+
 struct Target: View {
     let checker: Bool
     var body: some View {
@@ -97,7 +139,7 @@ struct Target: View {
 @MainActor final class Options: ObservableObject {
     @Published var mode = MaterialTest.optical
     @Published var blur = 0.0
-    @Published var inner = -12.0
+    @Published var inner = 12.0
     @Published var outer = 3.0
     @Published var reach = 100.0
     @Published var dome = true
@@ -126,7 +168,7 @@ struct Target: View {
     }
     @Published var round = true
     @Published var tint = false
-    @Published var glints = false
+    @Published var glints = true
     @Published var checker = false
     @Published var systemSize = true
     @Published var height = 68.0
@@ -170,12 +212,13 @@ struct Target: View {
                 HStack {
                     Toggle("Tune material", isOn: $settings.tuned)
                     Toggle("Remove progressive blur", isOn: $settings.flatten)
-                    Toggle("Edge light", isOn: $settings.glints)
+                    Toggle("Light", isOn: $settings.glints).keyboardShortcut("l")
+                    Button("Flip inner") { settings.inner = -settings.inner }.keyboardShortcut("b")
                     Button("Zero bend") { settings.inner = 0; settings.outer = 0 }
                     Button("Reset") {
-                        settings.inner = -12; settings.outer = 3; settings.blur = 0
+                        settings.inner = 12; settings.outer = 3; settings.blur = 0
                         settings.reach = 100; settings.dome = true; settings.flatten = true; settings.tuned = true
-                        settings.shadow = 0.15; settings.glints = false
+                        settings.shadow = 0.15; settings.glints = true
                     }
                 }
                 HStack { knob("Inner", $settings.inner, -60...60); knob("Outer", $settings.outer, -30...30) }
@@ -205,6 +248,7 @@ struct Target: View {
     private var controls: NSWindow!
     private var lens: NSPanel!
     private var timer: Timer?
+    private weak var highlights: Highlights?
     private var last: Appearance?
 
     private var nextCheck = 0.0
@@ -237,7 +281,7 @@ struct Target: View {
         appItem.submenu = menu
         NSApp.mainMenu = bar
         controls = NSWindow(contentViewController: NSHostingController(rootView: Controls(settings: settings)))
-        controls.title = "PrismPointer • Glass Lab 3.2"
+        controls.title = "PrismPointer • Glass Lab 3.3"
         controls.styleMask = [.titled, .closable, .miniaturizable]
         controls.isReleasedWhenClosed = false
         controls.center()
@@ -316,24 +360,35 @@ struct Target: View {
                 glass.style = .clear
                 glass.cornerRadius = h / 2
                 glass.wantsLayer = true
-                if settings.glints {
-                    glass.layer?.cornerRadius = h / 2
-                    glass.layer?.borderWidth = 0.8
-                    glass.layer?.borderColor = NSColor.white.withAlphaComponent(0.6).cgColor
-                }
                 host = glass
             } else {
                 let swift = NSHostingView(rootView: Lens(mode: settings.mode, round: settings.round,
-                    tint: settings.mode != .optical && settings.tint, glints: settings.glints))
+                    tint: settings.mode != .optical && settings.tint, glints: settings.mode != .optical && settings.glints))
                 swift.sizingOptions = []
                 host = swift
             }
             host.frame = CGRect(origin: .zero, size: frame.size)
             host.autoresizingMask = [.width, .height]
             lens.contentView = host
+            highlights = nil
+            if settings.mode == .optical && settings.glints {
+                let shine = Highlights(frame: host.bounds)
+                shine.round = settings.round
+                shine.autoresizingMask = [.width, .height]
+                host.addSubview(shine)
+                highlights = shine
+            }
             last = appearance
         }
         if lens.frame != frame { lens.setFrame(frame, display: true) }
+        if let shine = highlights, let screen = display?.frame {
+            let light = CGPoint(x: 2*(mouse.x-screen.midX)/screen.width,
+                                y: 2*(mouse.y-screen.midY)/screen.height)
+            if shine.light != light {
+                shine.light = light
+                shine.needsDisplay = true
+            }
+        }
         if !lens.isVisible { lens.orderFrontRegardless() }
         if settings.mode == .optical, let view = lens.contentView {
             let inputs = settings.inputs(radius: Double(min(w,h)) / 2)

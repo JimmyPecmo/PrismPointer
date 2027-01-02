@@ -27,3 +27,7 @@ Edge light is a decorative highlight. Keep it off for comparison. The native poi
 Dome starts on. Reach is a percentage of half the shorter lens dimension. At 100% the requested inner refraction extends from the rim to the center of the circle. Inner strength scales with radius in this mode. Outer depth stays at 5. Turn Dome off to compare the fixed 10-point depth and unscaled strength from 3.1. Reset restores the Dome defaults.
 
 Move slowly so a stripe crosses halfway between the center and rim. Compare the curvature there with Dome off and on. The center itself can stay stationary by symmetry. Try 125% if the middle still looks flat, or lower Reach if a seam appears. These controls test the native falloff and do not guarantee spherical optics.
+
+### 3.3 • Direction and light
+
+With Glass Lab active, hold the mouse still over the checkerboard and press Command-B to reverse Inner between +12 and −12. Outer stays fixed. Look for wider squares near the center. Command-L toggles simulated reflections that move with pointer position on the display. The lighting uses no screen pixels. Uncheck Circle to compare the arrow, which still uses a separate SwiftUI rendering path.
