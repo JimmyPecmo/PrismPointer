@@ -19,7 +19,8 @@ echo 'module Contour { header "Contour.h" export * }' > "$out/module.modulemap"
 for source in "$src"/Contour/*.c; do
     xcrun --sdk macosx clang -target "$(uname -m)-apple-macosx26.0" -O2 -I "$out" -c "$source" -o "$out/$(basename "$source" .c).o"
 done
+xcrun --sdk macosx clang -target "$(uname -m)-apple-macosx26.0" -fobjc-arc -fobjc-exceptions -c Probe.m -o "$out/Probe.o"
 xcrun --sdk macosx swiftc -swift-version 5 -target "$(uname -m)-apple-macosx26.0" \
-    -parse-as-library -I "$out" GlassLab.swift "$src/PrismPointer/Pointer.swift" "$src/PrismPointer/Cover.swift" "$out"/*.o -o "$out/GlassLab"
+    -parse-as-library -import-objc-header Probe.h -I "$out" GlassLab.swift "$src/PrismPointer/Pointer.swift" "$src/PrismPointer/Cover.swift" "$out"/*.o -o "$out/GlassLab"
 echo "Close the Glass Lab controls or press Command-Q in Glass Lab to stop."
 "$out/GlassLab"

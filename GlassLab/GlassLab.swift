@@ -21,7 +21,7 @@ struct DropArrow: Shape {
 }
 
 enum MaterialTest: String, CaseIterable {
-    case crystal = "Crystal", clear = "Clear", regular = "Regular", plain = "No glass"
+    case optical = "Optics", crystal = "Crystal", clear = "Clear", regular = "Regular", plain = "No glass"
 }
 
 struct Lens: View {
@@ -46,7 +46,7 @@ struct Lens: View {
                     .black.opacity(0.65), .white, .black.opacity(0.45), .white.opacity(0.75),
                     .clear, .black.opacity(0.5)], center: .center), lineWidth: 1.6)
                     .shadow(color: .black.opacity(0.55), radius: 1.5, y: 1)
-            case .clear: Color.clear.glassEffect(.clear, in: shape)
+            case .optical, .clear: Color.clear.glassEffect(.clear, in: shape)
             case .regular: Color.clear.glassEffect(.regular, in: shape)
             case .plain: shape.fill(Color.white.opacity(0.09))
             }
@@ -95,10 +95,31 @@ struct Target: View {
 }
 
 @MainActor final class Options: ObservableObject {
-    @Published var mode = MaterialTest.crystal
-    @Published var round = false
+    @Published var mode = MaterialTest.optical
+    @Published var blur = 0.5
+    @Published var inner = -30.0
+    @Published var outer = 8.0
+    @Published var thickness = 10.0
+    @Published var flatten = true
+    @Published var tuned = true
+    @Published var shadow = 0.15
+    @Published var diagnostic = "Waiting for material"
+    var inputs: [String:NSNumber] {
+        var v: [String:NSNumber] = [
+            "inputBlurRadius": NSNumber(value: blur),
+            "inputInnerRefractionAmount": NSNumber(value: inner),
+            "inputOuterRefractionAmount": NSNumber(value: outer),
+            "inputInnerRefractionHeight": NSNumber(value: thickness),
+            "inputOuterRefractionHeight": NSNumber(value: thickness / 2),
+            "inputRefractionOpacity": 1,
+            "inputShadowOpacity": NSNumber(value: shadow)
+        ]
+        if flatten { for i in 0..<5 { v["inputBlurOpacity\(i)"] = 0 } }
+        return v
+    }
+    @Published var round = true
     @Published var tint = false
-    @Published var glints = true
+    @Published var glints = false
     @Published var checker = false
     @Published var systemSize = true
     @Published var height = 68.0
@@ -108,6 +129,13 @@ struct Target: View {
 
 @MainActor struct Controls: View {
     @ObservedObject var settings: Options
+    private func knob(_ name: String, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
+        HStack {
+            Text(name).frame(width: 80, alignment: .leading)
+            Slider(value: value, in: range, step: 0.5)
+            Text(String(format: "%.1f", value.wrappedValue)).monospacedDigit().frame(width: 50)
+        }
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -131,9 +159,32 @@ struct Target: View {
                 Text(settings.systemSize ? "Auto" : "\(Int(settings.height)) pt")
                     .monospacedDigit().frame(width: 55, alignment: .trailing)
             }
+            if settings.mode == .optical {
+                HStack {
+                    Toggle("Tune material", isOn: $settings.tuned)
+                    Toggle("Remove progressive blur", isOn: $settings.flatten)
+                    Toggle("Edge light", isOn: $settings.glints)
+                    Button("Zero bend") { settings.inner = 0; settings.outer = 0 }
+                    Button("Reset") {
+                        settings.inner = -30; settings.outer = 8; settings.blur = 0.5
+                        settings.thickness = 10; settings.flatten = true; settings.tuned = true
+                        settings.shadow = 0.15; settings.glints = false
+                    }
+                }
+                HStack { knob("Inner", $settings.inner, -60...60); knob("Outer", $settings.outer, -30...30) }
+                HStack { knob("Thickness", $settings.thickness, 1...25); knob("Blur", $settings.blur, 0...12) }
+                HStack {
+                    Text("Shadow")
+                    Slider(value: $settings.shadow, in: 0...1).frame(width: 110)
+                    Spacer()
+                    Text(settings.diagnostic).font(.caption).foregroundStyle(.secondary)
+                }
+            }
             HStack {
+                if settings.mode != .optical {
                 Toggle("Rainbow tint", isOn: $settings.tint).disabled(settings.mode == .plain)
                 Toggle("Glints", isOn: $settings.glints).disabled(settings.mode == .plain)
+                }
                 Toggle("Offset from pointer", isOn: $settings.offset)
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }.keyboardShortcut("q")
@@ -148,6 +199,8 @@ struct Target: View {
     private var lens: NSPanel!
     private var timer: Timer?
     private var last: Appearance?
+    private var probeTime = 0.0
+    private var previousInputs = [String:NSNumber]()
     private var nextCheck = 0.0
     private let sampler = PointerSampler()
     private let cover = CursorCover()
@@ -156,6 +209,7 @@ struct Target: View {
 
     struct Appearance: Equatable {
         let mode: MaterialTest
+        let tuned, flatten: Bool
         let round, tint, glints: Bool
         let height: CGFloat
     }
@@ -177,7 +231,7 @@ struct Target: View {
         appItem.submenu = menu
         NSApp.mainMenu = bar
         controls = NSWindow(contentViewController: NSHostingController(rootView: Controls(settings: settings)))
-        controls.title = "PrismPointer • Glass Lab"
+        controls.title = "PrismPointer • Glass Lab 3"
         controls.styleMask = [.titled, .closable, .miniaturizable]
         controls.isReleasedWhenClosed = false
         controls.center()
@@ -237,7 +291,7 @@ struct Target: View {
         }
         let h = settings.systemSize ? systemHeight : CGFloat(settings.height)
         let w = settings.round ? h : h * 100 / 124
-        let appearance = Appearance(mode: settings.mode, round: settings.round, tint: settings.tint,
+        let appearance = Appearance(mode: settings.mode, tuned: settings.tuned, flatten: settings.flatten, round: settings.round, tint: settings.tint,
                                     glints: settings.glints, height: h)
         // Point on the first cubic at t = 0.35. Keep its location fixed as size changes.
         var x = mouse.x - w * (settings.round ? 0.5 : 3.8455 / 100)
@@ -247,11 +301,28 @@ struct Target: View {
             x = mouse.x + w + 30 > screen.maxX ? mouse.x - w - 24 : mouse.x + 24
             top = min(screen.maxY - 6, max(screen.minY + h + 6, mouse.y + h * 0.5))
         }
-        let frame = CGRect(x: x - 6, y: top - h - 6, width: w + 12, height: h + 12)
+        let pad: CGFloat = settings.mode == .optical && settings.round ? 0 : 6
+        let frame = CGRect(x: x - pad, y: top - h - pad, width: w + 2*pad, height: h + 2*pad)
         if last != appearance {
-            let host = NSHostingView(rootView: Lens(mode: settings.mode, round: settings.round,
-                                                   tint: settings.tint, glints: settings.glints))
-            host.sizingOptions = []
+            let host: NSView
+            if settings.mode == .optical && settings.round {
+                let glass = NSGlassEffectView(frame: CGRect(origin: .zero, size: frame.size))
+                glass.style = .clear
+                glass.cornerRadius = h / 2
+                glass.wantsLayer = true
+                if settings.glints {
+                    glass.layer?.cornerRadius = h / 2
+                    glass.layer?.borderWidth = 0.8
+                    glass.layer?.borderColor = NSColor.white.withAlphaComponent(0.6).cgColor
+                }
+                host = glass
+            } else {
+                let swift = NSHostingView(rootView: Lens(mode: settings.mode, round: settings.round,
+                    tint: settings.mode != .optical && settings.tint, glints: settings.glints))
+                swift.sizingOptions = []
+                host = swift
+            }
+            probeTime = 0
             host.frame = CGRect(origin: .zero, size: frame.size)
             host.autoresizingMask = [.width, .height]
             lens.contentView = host
@@ -259,6 +330,15 @@ struct Target: View {
         }
         if lens.frame != frame { lens.setFrame(frame, display: true) }
         if !lens.isVisible { lens.orderFrontRegardless() }
+        if settings.mode == .optical, let view = lens.contentView {
+            let inputs = settings.inputs
+            if now >= probeTime || previousInputs != inputs {
+                previousInputs = inputs
+                probeTime = now + 0.4
+                let status = settings.tuned ? PPAdjust(view, inputs) : "Stock material"
+                if settings.diagnostic != status { settings.diagnostic = status }
+            }
+        }
         // Keep the real pointer for comparison modes without a reliable visible edge.
         if !settings.offset && settings.mode == .crystal && display != nil &&
             lens.occlusionState.contains(.visible) && lens.frame.contains(mouse) {

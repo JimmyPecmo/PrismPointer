@@ -13,3 +13,11 @@ System size uses PrismPointer's visible arrow bounds and macOS cursor size prefe
 In aligned Crystal mode, the lab uses PrismPointer's existing cursor cover and watchdog to temporarily hide the system pointer while the panel is visible. This relies on undocumented macOS behavior and may fail, leaving both visible. Other modes keep the system pointer. This test uses one shape across apps and a 60 Hz timer, so it can trail fast movement. It does not capture the screen or save settings.
 
 Turn off Show lens or close the control window to restore the pointer. Quit with Command-Q while Glass Lab is active.
+
+## Glass Lab 3 • Optics
+
+Start with the AppKit circle. Move the lens slowly over a stripe in the chart and then over Finder. Compare Reset with Zero bend. Look for displacement of straight lines inside the rim. Toggle Tune material off for an unmodified control. Try Offset if the pointer obscures the center. Uncheck Circle to test the existing SwiftUI arrow separately.
+
+This experiment changes undocumented Core Animation filter inputs on the lab's own material. macOS may ignore or reset them, change their names, or stop supporting them. A checkmark indicates a matching numeric property on the filter object, not verified rendering. The blur band count measures how many of the five requested blur weights read back as zero. No adjustable filter means the lab could not locate the expected properties. No screen pixels are requested.
+
+Edge light is a decorative highlight. Keep it off for comparison. The native pointer stays visible throughout Optics mode. Closing the window discards all changes.
