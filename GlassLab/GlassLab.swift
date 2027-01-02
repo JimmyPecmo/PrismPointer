@@ -150,7 +150,7 @@ struct Target: View {
     func inputs(radius: Double) -> [String:NSNumber] {
         // Scale the inner falloff independently of the narrow outer rim.
         let depth = dome ? radius * reach / 100 : 10
-        let strength = dome ? min(120, max(-120, inner * radius / 14)) : inner
+        let strength = dome ? min(120, max(-120, inner * radius / (round ? 14 : 21))) : inner
         var v: [String:NSNumber] = [
             "inputBlurRadius": NSNumber(value: blur),
             "inputInnerRefractionAmount": NSNumber(value: strength),
@@ -248,6 +248,7 @@ struct Target: View {
     private var controls: NSWindow!
     private var lens: NSPanel!
     private var timer: Timer?
+    private weak var carrier: NSView?
     private weak var highlights: Highlights?
     private var last: Appearance?
 
@@ -281,7 +282,7 @@ struct Target: View {
         appItem.submenu = menu
         NSApp.mainMenu = bar
         controls = NSWindow(contentViewController: NSHostingController(rootView: Controls(settings: settings)))
-        controls.title = "PrismPointer • Glass Lab 3.4"
+        controls.title = "PrismPointer • Glass Lab 3.5"
         controls.styleMask = [.titled, .closable, .miniaturizable]
         controls.isReleasedWhenClosed = false
         controls.center()
@@ -353,8 +354,15 @@ struct Target: View {
         }
         let pad: CGFloat = settings.mode == .optical && settings.round ? ceil(h * 0.6) : 6
         let frame = CGRect(x: x - pad, y: top - h - pad, width: w + 2*pad, height: h + 2*pad)
+        // Move the material inside a stationary panel so the compositor sees
+        // a new sampling region even when only the pointer position changes.
+        let margin = max(80, ceil(h * 0.65))
+        let region = frame.insetBy(dx: -margin, dy: -margin)
+        if last != appearance || !lens.frame.contains(region) {
+            lens.setFrame(region.insetBy(dx: -140, dy: -140), display: false)
+        }
+        let local = lens.convertFromScreen(frame)
         if last != appearance {
-            lens.setFrame(frame, display: false)
             let host: NSView
             if settings.mode == .optical && settings.round {
                 let container = NSView(frame: CGRect(origin: .zero, size: frame.size))
@@ -372,8 +380,13 @@ struct Target: View {
                 host = swift
             }
             host.frame = CGRect(origin: .zero, size: frame.size)
-            host.autoresizingMask = [.width, .height]
-            lens.contentView = host
+            let root = NSView(frame: CGRect(origin: .zero, size: lens.frame.size))
+            root.wantsLayer = true
+            host.autoresizingMask = []
+            host.frame = local
+            root.addSubview(host)
+            lens.contentView = root
+            carrier = host
             highlights = nil
             if settings.mode == .optical && settings.glints {
                 let shine = Highlights(frame: settings.round ? host.bounds.insetBy(dx: pad, dy: pad) : host.bounds)
@@ -384,7 +397,13 @@ struct Target: View {
             }
             last = appearance
         }
-        if lens.frame != frame { lens.setFrame(frame, display: true) }
+        if let host = carrier, host.frame != local {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            host.frame = local
+            host.needsDisplay = true
+            CATransaction.commit()
+        }
         if let shine = highlights, let screen = display?.frame {
             let light = CGPoint(x: 2*(mouse.x-screen.midX)/screen.width,
                                 y: 2*(mouse.y-screen.midY)/screen.height)
@@ -403,7 +422,7 @@ struct Target: View {
         }
         // Keep the real pointer for comparison modes without a reliable visible edge.
         if !settings.offset && settings.mode == .crystal && display != nil &&
-            lens.occlusionState.contains(.visible) && lens.frame.contains(mouse) {
+            lens.occlusionState.contains(.visible) && frame.contains(mouse) {
             if !cover.acquire() { cover.releaseCursor() }
         } else {
             cover.releaseCursor()
