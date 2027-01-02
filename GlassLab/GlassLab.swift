@@ -201,7 +201,7 @@ struct Target: View {
     @Published var extraMargin = true
     @Published var nativeScale = false
     @Published var grid = false
-    @Published var legacy = false
+    @Published var legacy = true
     @Published var oversize = true
     var magnification: CGFloat { mode == .optical && oversize ? 1.42 : 1 }
     @Published var fixedPanel = true
@@ -228,7 +228,7 @@ struct Target: View {
                 Text("Glass Lab").font(.title.bold())
                 Button("Bright grid  ⌘G") { settings.grid.toggle() }.keyboardShortcut("g")
                 if settings.mode == .optical {
-                    Toggle("3.7 bend", isOn: $settings.legacy).keyboardShortcut("d")
+                    Toggle("Strong bend", isOn: $settings.legacy).keyboardShortcut("d")
                 }
                 Spacer()
                 Toggle("Show lens", isOn: $settings.enabled).toggleStyle(.switch)
@@ -277,7 +277,7 @@ struct Target: View {
                     Button("Zero bend") { settings.inner = 0; settings.outer = 0 }
                     Button("Reset") {
                         settings.inner = 12; settings.outer = 3; settings.oversize = true; settings.blur = 0
-                        settings.legacy = false; settings.reach = 100; settings.dome = true; settings.flatten = true; settings.tuned = true
+                        settings.legacy = true; settings.reach = 100; settings.dome = true; settings.flatten = true; settings.tuned = true
                         settings.shadow = 0.15; settings.glints = true
                     }
                 }
@@ -377,7 +377,7 @@ final class LensPanel: NSPanel {
         appItem.submenu = menu
         NSApp.mainMenu = bar
         controls = NSWindow(contentViewController: NSHostingController(rootView: Controls(settings: settings)))
-        controls.title = "PrismPointer • Glass Lab 4.0"
+        controls.title = "PrismPointer • Glass Lab 4.1"
         controls.styleMask = [.titled, .closable, .miniaturizable]
         controls.isReleasedWhenClosed = false
         controls.center()
