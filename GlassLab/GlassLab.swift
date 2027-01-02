@@ -169,7 +169,16 @@ struct Target: View {
     func inputs(radius: Double) -> [String:NSNumber] {
         // Scale the inner falloff independently of the narrow outer rim.
         let depth = dome ? radius * reach / 100 : 10
-        let strength = dome ? min(120, max(-120, inner * radius / (round ? 14 : 21))) : inner
+        let strength: Double
+        if !dome {
+            strength = inner
+        } else if legacy {
+            strength = min(120, max(-120, inner * radius / (round ? 14 : 21)))
+        } else {
+            // Keep the response monotone even at the largest lens size.
+            let limit = min(120.0, min(radius, depth) * (round ? 0.75 : 0.5))
+            strength = limit * inner / (12 + abs(inner))
+        }
         var v: [String:NSNumber] = [
             "inputBlurRadius": NSNumber(value: blur),
             "inputInnerRefractionAmount": NSNumber(value: strength),
@@ -191,6 +200,8 @@ struct Target: View {
     @Published var checker = false
     @Published var extraMargin = true
     @Published var nativeScale = false
+    @Published var grid = false
+    @Published var legacy = false
     @Published var fixedPanel = true
     @Published var sweep = false
     @Published var solid = false
@@ -213,6 +224,10 @@ struct Target: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("Glass Lab").font(.title.bold())
+                Button("Bright grid  ⌘G") { settings.grid.toggle() }.keyboardShortcut("g")
+                if settings.mode == .optical {
+                    Toggle("3.7 bend", isOn: $settings.legacy).keyboardShortcut("d")
+                }
                 Spacer()
                 Toggle("Show lens", isOn: $settings.enabled).toggleStyle(.switch)
             }
@@ -261,7 +276,7 @@ struct Target: View {
                     Button("Zero bend") { settings.inner = 0; settings.outer = 0 }
                     Button("Reset") {
                         settings.inner = 12; settings.outer = 3; settings.blur = 0
-                        settings.reach = 100; settings.dome = true; settings.flatten = true; settings.tuned = true
+                        settings.legacy = false; settings.reach = 100; settings.dome = true; settings.flatten = true; settings.tuned = true
                         settings.shadow = 0.15; settings.glints = true
                     }
                 }
@@ -284,6 +299,29 @@ struct Target: View {
                 Button("Quit") { NSApp.terminate(nil) }.keyboardShortcut("q")
             }
         }.padding(22).frame(width: 710)
+        .overlay {
+            if settings.grid {
+                Canvas { context, size in
+                    context.fill(Path(CGRect(origin: .zero, size: size)),
+                                 with: .color(Color(red: 1, green: 0.97, blue: 0.78)))
+                    for x in stride(from: 0, to: Int(size.width), by: 24) {
+                        context.fill(Path(CGRect(x: CGFloat(x), y: 0, width: 2, height: size.height)),
+                                     with: .color(.orange))
+                    }
+                    for y in stride(from: 0, to: Int(size.height), by: 24) {
+                        context.fill(Path(CGRect(x: 0, y: CGFloat(y), width: size.width, height: 2)),
+                                     with: .color(.cyan))
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { settings.grid = false }
+                .overlay(alignment: .top) {
+                    Text(settings.legacy ? "3.7 bend   •   ⌘D to compare   •   Click to exit" :
+                                           "Soft bend   •   ⌘D to compare   •   Click to exit")
+                        .foregroundStyle(.black).padding(8).allowsHitTesting(false)
+                }
+            }
+        }
     }
 }
 
@@ -332,7 +370,7 @@ final class LensPanel: NSPanel {
         appItem.submenu = menu
         NSApp.mainMenu = bar
         controls = NSWindow(contentViewController: NSHostingController(rootView: Controls(settings: settings)))
-        controls.title = "PrismPointer • Glass Lab 3.7"
+        controls.title = "PrismPointer • Glass Lab 3.8"
         controls.styleMask = [.titled, .closable, .miniaturizable]
         controls.isReleasedWhenClosed = false
         controls.center()
