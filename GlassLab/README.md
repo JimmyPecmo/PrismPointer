@@ -21,3 +21,9 @@ Start with the AppKit circle. Move the lens slowly over a stripe in the chart an
 This experiment changes undocumented Core Animation filter inputs on the lab's own material. macOS may ignore or reset them, change their names, or stop supporting them. Before write counts matching properties across detected filters at the start of a tuning pass. It cannot verify rendered pixels. Scale shows the backdrop scale if available. Tuning raises positive scales below 1 to 1, and disabling progressive blur also suppresses edge bleed. Offset starts on to keep the native arrow out of the lens. No adjustable filter means the lab could not locate the expected properties. No screen pixels are requested.
 
 Edge light is a decorative highlight. Keep it off for comparison. The native pointer stays visible throughout Optics mode. Closing the window discards all changes.
+
+### 3.2 • Dome experiment
+
+Dome starts on. Reach is a percentage of half the shorter lens dimension. At 100% the requested inner refraction extends from the rim to the center of the circle. Inner strength scales with radius in this mode. Outer depth stays at 5. Turn Dome off to compare the fixed 10-point depth and unscaled strength from 3.1. Reset restores the Dome defaults.
+
+Move slowly so a stripe crosses halfway between the center and rim. Compare the curvature there with Dome off and on. The center itself can stay stationary by symmetry. Try 125% if the middle still looks flat, or lower Reach if a seam appears. These controls test the native falloff and do not guarantee spherical optics.

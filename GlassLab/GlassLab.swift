@@ -99,18 +99,22 @@ struct Target: View {
     @Published var blur = 0.0
     @Published var inner = -12.0
     @Published var outer = 3.0
-    @Published var thickness = 10.0
+    @Published var reach = 100.0
+    @Published var dome = true
     @Published var flatten = true
     @Published var tuned = true
     @Published var shadow = 0.15
     @Published var diagnostic = "Waiting for material"
-    var inputs: [String:NSNumber] {
+    func inputs(radius: Double) -> [String:NSNumber] {
+        // Scale the inner falloff independently of the narrow outer rim.
+        let depth = dome ? radius * reach / 100 : 10
+        let strength = dome ? min(120, max(-120, inner * radius / 14)) : inner
         var v: [String:NSNumber] = [
             "inputBlurRadius": NSNumber(value: blur),
-            "inputInnerRefractionAmount": NSNumber(value: inner),
+            "inputInnerRefractionAmount": NSNumber(value: strength),
             "inputOuterRefractionAmount": NSNumber(value: outer),
-            "inputInnerRefractionHeight": NSNumber(value: thickness),
-            "inputOuterRefractionHeight": NSNumber(value: thickness / 2),
+            "inputInnerRefractionHeight": NSNumber(value: depth),
+            "inputOuterRefractionHeight": NSNumber(value: 5.0),
             "inputRefractionOpacity": 1,
             "inputShadowOpacity": NSNumber(value: shadow)
         ]
@@ -170,15 +174,15 @@ struct Target: View {
                     Button("Zero bend") { settings.inner = 0; settings.outer = 0 }
                     Button("Reset") {
                         settings.inner = -12; settings.outer = 3; settings.blur = 0
-                        settings.thickness = 10; settings.flatten = true; settings.tuned = true
+                        settings.reach = 100; settings.dome = true; settings.flatten = true; settings.tuned = true
                         settings.shadow = 0.15; settings.glints = false
                     }
                 }
                 HStack { knob("Inner", $settings.inner, -60...60); knob("Outer", $settings.outer, -30...30) }
-                HStack { knob("Thickness", $settings.thickness, 1...25); knob("Blur", $settings.blur, 0...12) }
+                HStack { Toggle("Dome", isOn: $settings.dome); knob("Reach %", $settings.reach, 10...150).disabled(!settings.dome); knob("Blur", $settings.blur, 0...12) }
                 HStack {
                     Text("Shadow")
-                    Slider(value: $settings.shadow, in: 0...1).frame(width: 110)
+                    Slider(value: $settings.shadow, in: 0...1).frame(width: 90)
                     Spacer()
                     Text(settings.diagnostic).font(.caption).foregroundStyle(.secondary)
                 }
@@ -233,7 +237,7 @@ struct Target: View {
         appItem.submenu = menu
         NSApp.mainMenu = bar
         controls = NSWindow(contentViewController: NSHostingController(rootView: Controls(settings: settings)))
-        controls.title = "PrismPointer • Glass Lab 3.1"
+        controls.title = "PrismPointer • Glass Lab 3.2"
         controls.styleMask = [.titled, .closable, .miniaturizable]
         controls.isReleasedWhenClosed = false
         controls.center()
@@ -332,7 +336,7 @@ struct Target: View {
         if lens.frame != frame { lens.setFrame(frame, display: true) }
         if !lens.isVisible { lens.orderFrontRegardless() }
         if settings.mode == .optical, let view = lens.contentView {
-            let inputs = settings.inputs
+            let inputs = settings.inputs(radius: Double(min(w,h)) / 2)
             do {
                 let status = settings.tuned ? PPAdjust(view, inputs) : "Stock material"
                 if settings.diagnostic != status { settings.diagnostic = status }
